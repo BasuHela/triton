@@ -116,6 +116,25 @@ tt.func @dist1_deps(%lb : index, %ub : index, %step : index,
   tt.return %loop#0 : tensor<128x32xf16, #A>
 }
 
+// The next pointer is computed outside the loop from a function argument, so
+// there is no update to schedule.
+// CHECK-LABEL: @dist1_deps_outside_loop
+tt.func @dist1_deps_outside_loop(%lb : index, %ub : index, %step : index,
+                 %a_ptr_init : tensor<128x32x!tt.ptr<f16>, #A>) -> tensor<128x32xf16, #A> {
+  %init = arith.constant dense<0.00e+00> : tensor<128x32xf16, #A>
+  %a_off = arith.constant dense<4> : tensor<128x32xi32, #A>
+  %a_ptr_next = tt.addptr %a_ptr_init, %a_off : tensor<128x32x!tt.ptr<f16>, #A>, tensor<128x32xi32, #A>
+  // CHECK: scf.for
+  %loop:2 = scf.for %iv = %lb to %ub step %step iter_args(%acc = %init, %a_ptr = %a_ptr_init) -> (tensor<128x32xf16, #A>, tensor<128x32x!tt.ptr<f16>, #A>) {
+    // CHECK: tt.load {{.*}} {loop.cluster = 2 : i32, loop.stage = 0 : i32}
+    %a = tt.load %a_ptr {tt.latency = 2 : i32} : tensor<128x32x!tt.ptr<f16>, #A>
+    // CHECK: arith.addf {{.*}} {loop.cluster = 0 : i32, loop.stage = 2 : i32}
+    %res = arith.addf %acc, %a : tensor<128x32xf16, #A>
+    scf.yield %res, %a_ptr_next : tensor<128x32xf16, #A>, tensor<128x32x!tt.ptr<f16>, #A>
+  }
+  tt.return %loop#0 : tensor<128x32xf16, #A>
+}
+
 // The carried pointer is read by loads in stages 1 and 0. Its update goes one
 // stage after the earliest of them, the stage-0 load, even though the stage-1
 // load reads it first in program order.

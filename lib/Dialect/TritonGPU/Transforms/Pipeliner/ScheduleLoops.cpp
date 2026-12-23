@@ -77,7 +77,9 @@ void scheduleDistanceOneDependencies(scf::ForOp forOp,
           auto yieldOp = op->getBlock()->getTerminator();
           Value v = yieldOp->getOperand(arg.getArgNumber() - 1);
           Operation *defOp = v.getDefiningOp();
-          if (defOp && !schedule.contains(defOp)) {
+          // A value defined outside the loop needs no scheduling.
+          if (defOp && defOp->getBlock() == op->getBlock() &&
+              !schedule.contains(defOp)) {
             if (isa<tt::LoadOp>(defOp)) {
               // Exception: Schedule loads with a distance of 1 together
               // with the current op.
